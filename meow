@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# meow – vykreslí náhodnou kočku a mňoukne
+#   meow           … náhodná kočka + zvuk
+#   meow --quiet   … jen kočka, bez zvuku
+#   meow --list    … vypíše všechny kočky
+
+data="${XDG_DATA_HOME:-$HOME/.local/share}/meow"
+cats=("$data"/cats/*.txt)
+sounds=("$data"/meow*.wav)
+
+reset=$'\e[0m'
+pink=$'\e[38;2;247;118;142m'
+blue=$'\e[38;2;122;162;247m'
+green=$'\e[38;2;158;206;106m'
+yellow=$'\e[38;2;224;175;104m'
+purple=$'\e[38;2;173;142;230m'
+cyan=$'\e[38;2;13;185;215m'
+palette=("$pink" "$blue" "$green" "$yellow" "$purple" "$cyan")
+
+phrases=("meow~" "mňau!" "mrrp?" "nya~" "mew!" "prrrr…" "MEOW" "mňau mňau" "meow :3" "mew mew" "nyaa~" "mrrrow!")
+
+case "${1:-}" in
+    -q|--quiet) quiet=1 ;;
+    --list)
+        for f in "${cats[@]}"; do
+            printf '\n%s%s%s\n' "$blue" "$(cat "$f")" "$reset"
+        done
+        exit 0
+        ;;
+    *) quiet=0 ;;
+esac
+
+catfile="${cats[RANDOM % ${#cats[@]}]}"
+art=$(cat "$catfile")
+color="${palette[RANDOM % ${#palette[@]}]}"
+accent="${palette[RANDOM % ${#palette[@]}]}"
+phrase="${phrases[RANDOM % ${#phrases[@]}]}"
+
+printf '\n%s%s%s\n' "$color" "$art" "$reset"
+printf '%s          %s %s\n\n' "$accent" "$phrase" "$reset"
+
+if [ "$quiet" -eq 0 ] && [ "${#sounds[@]}" -gt 0 ]; then
+    snd="${sounds[RANDOM % ${#sounds[@]}]}"
+    if command -v paplay >/dev/null 2>&1; then
+        setsid paplay "$snd" >/dev/null 2>&1 &
+    elif command -v pw-play >/dev/null 2>&1; then
+        setsid pw-play "$snd" >/dev/null 2>&1 &
+    fi
+    # občas druhé mňouknutí
+    if [ $((RANDOM % 5)) -eq 0 ]; then
+        ( sleep 0.7; snd2="${sounds[RANDOM % ${#sounds[@]}]}"; paplay "$snd2" >/dev/null 2>&1 ) &
+    fi
+fi
