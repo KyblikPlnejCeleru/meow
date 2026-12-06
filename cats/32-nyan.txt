@@ -1,0 +1,10 @@
+---
+rarity: rare
+season: nyanday
+voice: kitten
+phrases: nyan nyan nyan!|にゃん|2/22 = cat day
+---
+     /\_/\
+    ( =ω= )
+     > ^ <
+    (_/ \_)

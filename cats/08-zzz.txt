@@ -1,3 +1,8 @@
+---
+rarity: common
+tags: sleepy
+phrases: zzz…|*yawn*
+---
     /\_/\
    ( -.- )   z Z
     > ^ <

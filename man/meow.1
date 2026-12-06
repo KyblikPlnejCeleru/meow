@@ -1,0 +1,99 @@
+.TH MEOW 1 "December 2026" "meow 2.0.0" "User Commands"
+.SH NAME
+meow \- a terminal cat that meows
+.SH SYNOPSIS
+.B meow
+[\fIoptions\fR] [\fItext\fR...]
+.br
+\fIcommand\fR | \fBmeow\fR
+.br
+.B meow \-\-after
+\fIcommand\fR [\fIargs\fR...]
+.SH DESCRIPTION
+.B meow
+draws a random ASCII cat in color, prints a phrase and plays a meow sound.
+If you give text, or pipe text in, the cat says it in a speech bubble.
+.PP
+Cats have a rarity: common, rare or legendary. One cat in 64 is shiny.
+Each new cat that you meet is added to your collection.
+Sleepy cats show up more at night. Seasonal cats show up only on special days
+(New Year, 17 February, 22 February, 8 August, Halloween, Christmas).
+.SH OPTIONS
+.TP
+.BR \-c ", " \-\-cat " " \fINAME\fR
+Show this cat. NAME is a name or a number from \fB\-\-list\fR.
+.TP
+.BR \-q ", " \-\-quiet
+Do not play a sound.
+.TP
+.BR \-l ", " \-\-list
+Show every cat with its number, name and rarity.
+.TP
+.B \-\-names
+Print the cat names only.
+.TP
+.BR \-d ", " \-\-daily
+Show the cat of the day. It is the same cat all day, without sound.
+.TP
+.BR \-r ", " \-\-rainbow
+Use rainbow colors.
+.TP
+.BR \-t ", " \-\-theme " " \fINAME\fR
+Use a color theme: tokyonight (default), catppuccin, dracula, gruvbox, nord, pastel, mono.
+.TP
+.B \-\-themes
+List the themes.
+.TP
+.B \-\-collection
+Show the cats that you found.
+.TP
+.B \-\-stats
+Show your statistics.
+.TP
+.B \-\-no\-anim
+Do not animate the output.
+.TP
+.BR \-\-color " " \fIWHEN\fR
+auto (default), always or never.
+.TP
+.BR \-\-after " " \fICOMMAND\fR
+Run COMMAND. When it stops, a happy cat or a grumpy cat tells you the result
+and the time. meow exits with the exit status of COMMAND.
+.TP
+.BR \-h ", " \-\-help
+Show the help.
+.TP
+.BR \-v ", " \-\-version
+Show the version.
+.SH FILES
+.TP
+.I ~/.config/meow/config
+Settings, one \fIkey\fR = \fIvalue\fR per line. Keys: sound (on/off), color (auto/always/never),
+theme, animate (on/off), rainbow (on/off), stats (on/off), player (a command that plays a WAV file).
+.TP
+.I ~/.config/meow/cats/*.txt
+Your own cats. A file is plain ASCII art. It can start with front matter between two
+lines of \fB\-\-\-\fR with the keys rarity, tags, voice, season and phrases (separate phrases with |).
+.TP
+.I ~/.local/state/meow/stats
+Your collection and statistics.
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+If set, do not use colors.
+.TP
+.BR MEOW_QUIET ", " MEOW_THEME ", " MEOW_PLAYER ", " MEOW_NO_STATS
+Override the config file.
+.TP
+.BR MEOW_SEED ", " MEOW_NOW ", " MEOW_DATA_DIR ", " MEOW_STATE_DIR
+For tests: a fixed random seed, a fixed time ("YYYY-MM-DD HH"), other data and state folders.
+.SH EXAMPLES
+.nf
+meow
+meow "lunch time!"
+fortune | meow
+meow \-\-after make \-j8
+meow \-c loaf \-\-rainbow
+.fi
+.SH SEE ALSO
+https://github.com/KyblikPlnejCeleru/meow

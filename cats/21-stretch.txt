@@ -1,0 +1,9 @@
+---
+rarity: common
+tags: sleepy
+phrases: *stretch*|mrrrrrrrr|*yawn*
+---
+                 /\_/\
+   ~\___________( -.- )
+     \   _____   > ^ /
+      ||      ||  ||

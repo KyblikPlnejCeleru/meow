@@ -1,3 +1,9 @@
+---
+rarity: common
+tags: happy
+voice: high
+phrases: hi!|hello, human|o/
+---
      /\_/\
     ( o.o )  /
      > ^ <  /

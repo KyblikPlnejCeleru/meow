@@ -1,53 +1,600 @@
 #!/usr/bin/env bash
-# meow – vykreslí náhodnou kočku a mňoukne
-#   meow           … náhodná kočka + zvuk
-#   meow --quiet   … jen kočka, bez zvuku
-#   meow --list    … vypíše všechny kočky
+# meow - a terminal cat that meows.
+# Works with bash 3.2+ (macOS) and bash 4/5 (Linux, WSL). No other dependencies.
+# Run `meow --help` for usage.
 
-data="${XDG_DATA_HOME:-$HOME/.local/share}/meow"
-cats=("$data"/cats/*.txt)
-sounds=("$data"/meow*.wav)
+MEOW_VERSION="2.0.0"
 
-reset=$'\e[0m'
-pink=$'\e[38;2;247;118;142m'
-blue=$'\e[38;2;122;162;247m'
-green=$'\e[38;2;158;206;106m'
-yellow=$'\e[38;2;224;175;104m'
-purple=$'\e[38;2;173;142;230m'
-cyan=$'\e[38;2;13;185;215m'
-palette=("$pink" "$blue" "$green" "$yellow" "$purple" "$cyan")
+# ---------------------------------------------------------------- paths ----
+script="${BASH_SOURCE[0]}"
+while [ -L "$script" ]; do            # follow symlinks without readlink -f
+    target=$(readlink "$script")
+    case "$target" in /*) script="$target" ;; *) script="${script%/*}/$target" ;; esac
+done
+script_dir=$(cd -P "${script%/*}" 2>/dev/null && pwd)
 
-phrases=("meow~" "mňau!" "mrrp?" "nya~" "mew!" "prrrr…" "MEOW" "mňau mňau" "meow :3" "mew mew" "nyaa~" "mrrrow!")
+find_data_dir() {
+    if [ -n "${MEOW_DATA_DIR:-}" ]; then echo "$MEOW_DATA_DIR"; return; fi
+    if [ -d "$script_dir/cats" ]; then echo "$script_dir"; return; fi          # repo clone
+    if [ -d "$script_dir/../share/meow" ]; then (cd "$script_dir/../share/meow" && pwd); return; fi
+    echo "${XDG_DATA_HOME:-$HOME/.local/share}/meow"
+}
+data_dir=$(find_data_dir)
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/meow"
+state_dir="${MEOW_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/meow}"
+stats_file="$state_dir/stats"
 
-case "${1:-}" in
-    -q|--quiet) quiet=1 ;;
-    --list)
-        for f in "${cats[@]}"; do
-            printf '\n%s%s%s\n' "$blue" "$(cat "$f")" "$reset"
+# ---------------------------------------------------------------- config ---
+opt_sound=on opt_color=auto opt_theme=tokyonight opt_stats=on opt_anim=on
+opt_player="" opt_rainbow=off
+if [ -f "$config_dir/config" ]; then
+    while IFS='=' read -r key value || [ -n "$key" ]; do
+        key=$(echo "$key" | tr -d ' \t'); value=$(echo "$value" | sed 's/^[ \t]*//; s/[ \t]*$//')
+        case "$key" in
+            sound) opt_sound=$value ;; color) opt_color=$value ;; theme) opt_theme=$value ;;
+            stats) opt_stats=$value ;; animate) opt_anim=$value ;; player) opt_player=$value ;;
+            rainbow) opt_rainbow=$value ;;
+        esac
+    done < "$config_dir/config"
+fi
+[ -n "${MEOW_QUIET:-}" ] && opt_sound=off
+[ -n "${MEOW_THEME:-}" ] && opt_theme=$MEOW_THEME
+[ -n "${MEOW_PLAYER:-}" ] && opt_player=$MEOW_PLAYER
+[ -n "${MEOW_NO_STATS:-}" ] && opt_stats=off
+[ -n "${MEOW_SEED:-}" ] && RANDOM=$MEOW_SEED
+
+# ---------------------------------------------------------------- helpers --
+die() { printf 'meow: %s\n' "$*" >&2; printf "Try 'meow --help'.\n" >&2; exit 2; }
+
+usage() {
+    cat <<'EOF'
+meow - a terminal cat that meows
+
+Usage:
+  meow [options] [text...]       random cat (says your text, if you give it)
+  command | meow                 the cat says what the command prints
+  meow --after CMD [ARGS...]     run CMD, then a cat tells you how it went
+
+Options:
+  -c, --cat NAME      show this cat (name or number, see --list)
+  -q, --quiet         no sound
+  -l, --list          show every cat with its name and rarity
+      --names         print cat names only
+  -d, --daily         the cat of the day (same cat all day)
+  -r, --rainbow       rainbow colors
+  -t, --theme NAME    color theme: tokyonight catppuccin dracula gruvbox nord pastel mono
+      --themes        list the themes
+      --collection    show which cats you have found
+      --stats         show your meow statistics
+      --no-anim       no animation
+      --color WHEN    auto (default), always or never
+  -h, --help          show this help
+  -v, --version       show the version
+
+Config file: ~/.config/meow/config   (see `man meow`)
+Own cats:    ~/.config/meow/cats/*.txt
+EOF
+}
+
+trim_name() { local n="${1##*/}"; n="${n%.txt}"; n="${n#[0-9][0-9]-}"; echo "$n"; }
+
+# ---------------------------------------------------------------- date -----
+if [ -n "${MEOW_NOW:-}" ]; then          # testing aid: "YYYY-MM-DD HH" (+ weekday 1-7)
+    now_md="${MEOW_NOW:5:2}${MEOW_NOW:8:2}"; now_hour="${MEOW_NOW:11:2}"; now_dow="${MEOW_DOW:-3}"
+    today="${MEOW_NOW:0:10}"
+else
+    read -r today now_md now_hour now_dow <<EOF
+$(date '+%Y-%m-%d %m%d %H %u')
+EOF
+fi
+now_hour=${now_hour#0}; [ -z "$now_hour" ] && now_hour=0
+
+season=""
+case "$now_md" in
+    0101) season=newyear ;; 0217) season=catday ;; 0222) season=nyanday ;;
+    0808) season=catday ;; 1031) season=halloween ;; 122[456]) season=christmas ;;
+esac
+mood=day
+if [ "$now_hour" -ge 23 ] || [ "$now_hour" -lt 6 ]; then mood=night
+elif [ "$now_hour" -lt 10 ]; then mood=morning; fi
+
+# ---------------------------------------------------------------- cats -----
+# A cat file is plain ASCII art. It can start with optional front matter:
+#   ---
+#   rarity: rare            (common | rare | legendary)
+#   tags: sleepy happy      (sleepy cats show up more at night)
+#   voice: kitten           (meow | high | low | kitten)
+#   season: halloween       (only shows up on that day)
+#   phrases: zzz…|*snore*
+#   ---
+cat_files=() cat_names=() cat_rarity=() cat_tags=() cat_voice=() cat_season=() cat_phrases=()
+
+load_meta() {   # $1 = file; sets m_* vars
+    m_rarity=common m_tags="" m_voice="" m_season="" m_phrases=""
+    local line first=1 inside=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ $first -eq 1 ]; then
+            first=0
+            [ "$line" = "---" ] && { inside=1; continue; }
+            return
+        fi
+        [ "$line" = "---" ] && return
+        case "$line" in
+            rarity:*)  m_rarity=${line#rarity:};   m_rarity=${m_rarity# } ;;
+            tags:*)    m_tags=${line#tags:};       m_tags=${m_tags# } ;;
+            voice:*)   m_voice=${line#voice:};     m_voice=${m_voice# } ;;
+            season:*)  m_season=${line#season:};   m_season=${m_season# } ;;
+            phrases:*) m_phrases=${line#phrases:}; m_phrases=${m_phrases# } ;;
+        esac
+    done < "$1"
+}
+
+load_cats() {
+    local dir f
+    shopt -s nullglob
+    for dir in "$data_dir/cats" "$config_dir/cats"; do
+        for f in "$dir"/*.txt; do
+            load_meta "$f"
+            cat_files+=("$f"); cat_names+=("$(trim_name "$f")")
+            cat_rarity+=("$m_rarity"); cat_tags+=("$m_tags"); cat_voice+=("$m_voice")
+            cat_season+=("$m_season"); cat_phrases+=("$m_phrases")
         done
-        exit 0
-        ;;
-    *) quiet=0 ;;
+    done
+    shopt -u nullglob
+    [ ${#cat_files[@]} -gt 0 ] || { echo "meow: no cats found in $data_dir/cats (is meow installed?)" >&2; exit 1; }
+}
+
+read_art() {    # $1 = file; prints art without front matter
+    local line first=1 inside=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ $first -eq 1 ]; then
+            first=0
+            if [ "$line" = "---" ]; then inside=1; continue; fi
+        elif [ $inside -eq 1 ]; then
+            [ "$line" = "---" ] && inside=0
+            continue
+        fi
+        printf '%s\n' "$line"
+    done < "$1"
+}
+
+find_cat() {    # $1 = name or number -> sets pick
+    local i
+    case "$1" in
+        ''|*[!0-9]*) ;;
+        *) if [ "$1" -ge 1 ] && [ "$1" -le ${#cat_files[@]} ]; then pick=$(($1 - 1)); return 0; fi ;;
+    esac
+    for i in "${!cat_names[@]}"; do
+        [ "${cat_names[$i]}" = "$1" ] && { pick=$i; return 0; }
+    done
+    return 1
+}
+
+pick_cat() {    # weighted random pick -> sets pick
+    local i w total=0 weights=() r
+    for i in "${!cat_files[@]}"; do
+        w=0
+        if [ -n "${cat_season[$i]}" ]; then
+            [ "${cat_season[$i]}" = "$season" ] && w=400
+        else
+            case "${cat_rarity[$i]}" in rare) w=4 ;; legendary) w=1 ;; *) w=20 ;; esac
+            if [ "$mood" = night ]; then
+                case " ${cat_tags[$i]} " in *" sleepy "*) w=$((w * 5)) ;; esac
+            fi
+        fi
+        weights+=("$w"); total=$((total + w))
+    done
+    r=$(( (RANDOM * 32768 + RANDOM) % total ))
+    for i in "${!weights[@]}"; do
+        r=$((r - weights[i]))
+        [ $r -lt 0 ] && { pick=$i; return; }
+    done
+    pick=0
+}
+
+# ---------------------------------------------------------------- colors ---
+theme_colors() {    # prints hex colors of a theme
+    case "$1" in
+        tokyonight) echo "f7768e 7aa2f7 9ece6a e0af68 bb9af7 0db9d7" ;;
+        catppuccin) echo "f38ba8 89b4fa a6e3a1 f9e2af cba6f7 94e2d5 fab387" ;;
+        dracula)    echo "ff79c6 bd93f9 50fa7b f1fa8c 8be9fd ffb86c" ;;
+        gruvbox)    echo "fb4934 b8bb26 fabd2f 83a598 d3869b 8ec07c fe8019" ;;
+        nord)       echo "bf616a d08770 ebcb8b a3be8c b48ead 88c0d0 81a1c1" ;;
+        pastel)     echo "ffadad ffd6a5 fdffb6 caffbf 9bf6ff a0c4ff bdb2ff ffc6ff" ;;
+        mono)       echo "c0caf5 a9b1d6 9aa5ce" ;;
+        *) return 1 ;;
+    esac
+}
+
+color_mode=none     # none | 256 | true
+setup_colors() {
+    case "$opt_color" in
+        never) return ;;
+        always) ;;
+        *) [ -t 1 ] || return; [ -n "${NO_COLOR:-}" ] && return; [ "${TERM:-}" = dumb ] && return ;;
+    esac
+    color_mode=256
+    case "${COLORTERM:-}" in truecolor|24bit) color_mode=true ;; esac
+    [ -n "${WT_SESSION:-}" ] && color_mode=true
+    case "${TERM_PROGRAM:-}" in iTerm.app|vscode|WezTerm|ghostty) color_mode=true ;; esac
+    case "${TERM:-}" in *kitty*|*ghostty*|*alacritty*|*foot*|*direct*) color_mode=true ;; esac
+}
+
+esc() {     # $1 = hex rrggbb -> sets esc_out
+    local r=$((16#${1:0:2})) g=$((16#${1:2:2})) b=$((16#${1:4:2}))
+    case "$color_mode" in
+        none) esc_out="" ;;
+        true) esc_out=$'\033'"[38;2;${r};${g};${b}m" ;;
+        256)  esc_out=$'\033'"[38;5;$((16 + (r * 5 / 255) * 36 + (g * 5 / 255) * 6 + b * 5 / 255))m" ;;
+    esac
+}
+
+# ---------------------------------------------------------------- text -----
+phrases_common=("meow~" "mew!" "mrrp?" "nya~" "prrrr…" "MEOW" "meow :3" "mew mew"
+    "nyaa~" "mrrrow!" "*blinks slowly*" "*headbutt*" "feed me" "pet me?" "*stares*"
+    "mrrrp!" "*knocks cup off table*" "hello, human" "*purrs*" "meow meow meow")
+phrases_world=("mňau!|cs" "miau|de" "miaou|fr" "miao|it" "miau|es" "miauw|nl" "mjau|sv"
+    "mjav|da" "мяу|ru" "няв|uk" "miau|pl" "νιάου|el" "miyav|tr" "meong|id" "meo meo|vi"
+    "にゃー|ja" "야옹|ko" "喵|zh" "miaŭ|eo" "mjá|is" "miau|pt" "mňau|sk")
+phrases_night=("zzz…" "*yawn*" "mrrp… (sleepy)" "*snore*" "5 more minutes…" "it is 3am. zoomies time!")
+phrases_morning=("*stretch*" "breakfast?" "good morning~" "*yawn* meow")
+
+pick_phrase() {     # -> sets phrase, phrase_tag
+    local p r=$((RANDOM % 100)) list
+    phrase_tag=""
+    case "$season" in
+        newyear)   [ $r -lt 60 ] && { phrase="happy new year! meow!"; return; } ;;
+        catday)    [ $r -lt 60 ] && { phrase="happy cat day!"; return; } ;;
+        nyanday)   [ $r -lt 60 ] && { phrase="nyan nyan nyan! (2/22)"; return; } ;;
+        halloween) [ $r -lt 60 ] && { phrase="boo~ meow!"; return; } ;;
+        christmas) [ $r -lt 60 ] && { phrase="merry catmas~"; return; } ;;
+    esac
+    if [ "$now_dow" = 6 ] && [ $r -lt 25 ]; then phrase="it's caturday!"; return; fi
+    list="${cat_phrases[$pick]}"
+    if [ -n "$list" ] && [ $((RANDOM % 2)) -eq 0 ]; then
+        local IFS='|' arr
+        read -r -a arr <<< "$list"
+        phrase="${arr[RANDOM % ${#arr[@]}]}"; return
+    fi
+    r=$((RANDOM % 100))
+    if [ "$mood" = night ] && [ $r -lt 50 ]; then
+        phrase="${phrases_night[RANDOM % ${#phrases_night[@]}]}"
+    elif [ "$mood" = morning ] && [ $r -lt 30 ]; then
+        phrase="${phrases_morning[RANDOM % ${#phrases_morning[@]}]}"
+    elif [ $r -lt 75 ]; then
+        phrase="${phrases_common[RANDOM % ${#phrases_common[@]}]}"
+    else
+        p="${phrases_world[RANDOM % ${#phrases_world[@]}]}"
+        phrase="${p%|*}"; phrase_tag="${p#*|}"
+    fi
+}
+
+utf8=0
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) utf8=1 ;; esac
+
+term_cols() {
+    local c="${COLUMNS:-}"
+    [ -z "$c" ] && c=$(tput cols 2>/dev/null)
+    case "$c" in ''|*[!0-9]*) c=80 ;; esac
+    echo "$c"
+}
+
+wrap_text() {   # $1 = text, $2 = width; prints wrapped lines
+    local width=$2 para word line
+    while IFS= read -r para || [ -n "$para" ]; do
+        para=${para//	/    }
+        line=""
+        for word in $para; do
+            while [ ${#word} -gt "$width" ]; do      # split very long words
+                [ -n "$line" ] && { printf '%s\n' "$line"; line=""; }
+                printf '%s\n' "${word:0:$width}"; word=${word:$width}
+            done
+            if [ -z "$line" ]; then line=$word
+            elif [ $((${#line} + 1 + ${#word})) -le "$width" ]; then line="$line $word"
+            else printf '%s\n' "$line"; line=$word; fi
+        done
+        printf '%s\n' "$line"
+    done <<< "$1"
+}
+
+print_bubble() {    # $1 = text
+    local max=$(( $(term_cols) - 6 )) width=0 line lines=() h tl tr bl br v tail pad
+    [ $max -gt 60 ] && max=60
+    [ $max -lt 10 ] && max=10
+    set -f
+    while IFS= read -r line; do
+        lines+=("$line"); [ ${#line} -gt "$width" ] && width=${#line}
+    done <<< "$(wrap_text "$1" "$max")"
+    set +f
+    if [ $utf8 -eq 1 ]; then h="─" tl="╭" tr="╮" bl="╰" br="╯" v="│" tail="╲"
+    else h="-" tl="." tr="." bl="'" br="'" v="|" tail="\\"; fi
+    printf -v pad '%*s' $((width + 2)) ''
+    printf '%s%s%s%s\n' "$c_accent" "$tl" "${pad// /$h}" "$tr"
+    for line in "${lines[@]}"; do
+        printf '%s %s%*s %s\n' "$v" "$line" $((width - ${#line})) '' "$v"
+    done
+    printf '%s%s%s%s\n' "$bl" "${pad// /$h}" "$br" "$c_reset"
+    printf '%s     %s\n' "$c_accent" "$tail$c_reset"
+}
+
+rainbow_line() {    # $1 = line, $2 = row offset
+    local line="$1" i n=${#1} out="" ch hex
+    for ((i = 0; i < n; i++)); do
+        ch="${line:i:1}"
+        if [ "$ch" = " " ]; then out+=" "; continue; fi
+        hex="${palette[((i + $2 * 2) / 3) % ${#palette[@]}]}"
+        esc "$hex"; out+="$esc_out$ch"
+    done
+    printf '%s%s\n' "$out" "$c_reset"
+}
+
+# ---------------------------------------------------------------- sound ----
+play_sound() {      # $1 = voice (meow|high|low|kitten or empty)
+    [ "$opt_sound" = off ] && return
+    local snd sounds=() f player=""
+    shopt -s nullglob
+    sounds=("$data_dir"/sounds/meow*.wav "$data_dir"/meow*.wav)
+    shopt -u nullglob
+    [ ${#sounds[@]} -gt 0 ] || return
+    snd="${sounds[RANDOM % ${#sounds[@]}]}"
+    if [ -n "$1" ]; then
+        for f in "${sounds[@]}"; do
+            case "${f##*/}" in "meow-$1.wav") snd=$f ;; meow.wav) [ "$1" = meow ] && snd=$f ;; esac
+        done
+    fi
+    if [ -n "$opt_player" ]; then player=$opt_player
+    else
+        for f in afplay pw-play paplay aplay play ffplay; do
+            command -v "$f" >/dev/null 2>&1 && { player=$f; break; }
+        done
+        case "$player" in
+            aplay) player="aplay -q" ;; play) player="play -q" ;;
+            ffplay) player="ffplay -nodisp -autoexit -loglevel quiet" ;;
+        esac
+    fi
+    if [ -z "$player" ] && command -v powershell.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
+        local win; win=$(wslpath -w "$snd")
+        (powershell.exe -NoProfile -c "(New-Object Media.SoundPlayer '$win').PlaySync()" >/dev/null 2>&1 &)
+        return
+    fi
+    [ -n "$player" ] || return
+    # shellcheck disable=SC2086  # $player may hold options on purpose
+    (nohup $player "$snd" >/dev/null 2>&1 &)
+    if [ "$2" = twice ]; then
+        # shellcheck disable=SC2086
+        ( (sleep 0.7; $player "$snd") >/dev/null 2>&1 &)
+    fi
+}
+
+# ---------------------------------------------------------------- stats ----
+stat_get() {        # $1 = key -> echo value (0 if missing)
+    local k v
+    [ -f "$stats_file" ] || { echo 0; return; }
+    while read -r k v; do [ "$k" = "$1" ] && { echo "$v"; return; }; done < "$stats_file"
+    echo 0
+}
+
+stats_record() {    # $1 = cat name, $2 = shiny (0/1); sets is_new
+    is_new=0
+    [ "$opt_stats" = off ] && return
+    mkdir -p "$state_dir" 2>/dev/null || return
+    local tmp k v found_cat=0 found_shiny=0 seen_total=0 seen_cat=0 key_cat="cat:$1" key_shiny="shiny:$1"
+    tmp=$(mktemp "$state_dir/stats.XXXXXX" 2>/dev/null) || return
+    if [ -f "$stats_file" ]; then
+        while read -r k v; do
+            case "$k" in
+                total) v=$((v + 1)); seen_total=1 ;;
+                "$key_cat") v=$((v + 1)); found_cat=1 ;;
+                "$key_shiny") [ "$2" = 1 ] && v=$((v + 1)); found_shiny=1 ;;
+            esac
+            [ -n "$k" ] && echo "$k $v"
+        done < "$stats_file" > "$tmp"
+    fi
+    {
+        [ $seen_total -eq 0 ] && echo "total 1" && echo "first $today"
+        [ $found_cat -eq 0 ] && echo "$key_cat 1" && seen_cat=1
+        [ $found_shiny -eq 0 ] && [ "$2" = 1 ] && echo "$key_shiny 1"
+    } >> "$tmp"
+    mv -f "$tmp" "$stats_file" 2>/dev/null || rm -f "$tmp"
+    is_new=$seen_cat
+}
+
+show_collection() {
+    load_cats
+    setup_colors; set_palette
+    local i n=${#cat_names[@]} found=0 shinies=0 c s mark label
+    printf '\n%sYour cat collection%s\n\n' "$c_bold" "$c_reset"
+    for i in "${!cat_names[@]}"; do
+        c=$(stat_get "cat:${cat_names[$i]}"); s=$(stat_get "shiny:${cat_names[$i]}")
+        if [ "$c" -gt 0 ]; then
+            found=$((found + 1)); mark="${c_green}✔${c_reset}"; label="${cat_names[$i]} ×$c"
+            [ "$s" -gt 0 ] && { shinies=$((shinies + 1)); label="$label  ${c_gold}✦ shiny${c_reset}"; }
+        else
+            mark="${c_dim}·${c_reset}"; label="${c_dim}???${c_reset}"
+        fi
+        printf '  %s %2d. %-12s %s\n' "$mark" $((i + 1)) "${cat_rarity[$i]}" "$label"
+    done
+    printf '\n  %s%d/%d cats found%s' "$c_bold" "$found" "$n" "$c_reset"
+    [ $shinies -gt 0 ] && printf ', %s%d shiny%s' "$c_gold" "$shinies" "$c_reset"
+    printf '\n  Seasonal cats come only on special days.\n\n'
+}
+
+show_stats() {
+    setup_colors; set_palette
+    local total first fav="" favn=0 k v found=0 shiny=0
+    total=$(stat_get total)
+    if [ "$total" = 0 ]; then echo "No cats met yet. Run: meow"; return; fi
+    first=$(stat_get first)
+    while read -r k v; do
+        case "$k" in
+            cat:*) found=$((found + 1)); [ "$v" -gt "$favn" ] && { favn=$v; fav=${k#cat:}; } ;;
+            shiny:*) shiny=$((shiny + v)) ;;
+        esac
+    done < "$stats_file"
+    printf '\n%sMeow statistics%s\n\n' "$c_bold" "$c_reset"
+    printf '  cats met:        %s\n' "$total"
+    printf '  different cats:  %s\n' "$found"
+    printf '  shiny cats:      %s\n' "$shiny"
+    printf '  favorite cat:    %s (%s times)\n' "$fav" "$favn"
+    printf '  first meow:      %s\n\n' "$first"
+}
+
+# ---------------------------------------------------------------- render ---
+c_reset="" c_bold="" c_dim="" c_green="" c_gold="" c_accent="" c_main=""
+palette=()
+set_palette() {
+    local hex
+    # shellcheck disable=SC2207
+    palette=($(theme_colors "$opt_theme")) || die "unknown theme: $opt_theme (see --themes)"
+    [ "$color_mode" = none ] && return
+    c_reset=$'\033[0m' c_bold=$'\033[1m' c_dim=$'\033[2m'
+    esc 9ece6a; c_green=$esc_out
+    esc ffd75f; c_gold=$esc_out
+    hex="${palette[RANDOM % ${#palette[@]}]}"; esc "$hex"; c_main=$esc_out
+    hex="${palette[RANDOM % ${#palette[@]}]}"; esc "$hex"; c_accent=$esc_out
+}
+
+print_art() {       # $1 = file, $2 = shiny
+    local line row=0 animate=0
+    [ "$color_mode" != none ] && [ "$opt_anim" = on ] && [ -t 1 ] && animate=1
+    set -f
+    while IFS= read -r line; do
+        if [ "$opt_rainbow" = on ] && [ "$color_mode" != none ]; then rainbow_line "$line" "$row"
+        elif [ "$2" = 1 ]; then printf '%s%s%s\n' "$c_gold" "$line" "$c_reset"
+        else printf '%s%s%s\n' "$c_main" "$line" "$c_reset"; fi
+        row=$((row + 1))
+        [ $animate -eq 1 ] && sleep 0.03
+    done <<< "$(read_art "$1")"
+    set +f
+}
+
+typewrite() {       # $1 = text (already colored prefix printed)
+    local i
+    if [ "$color_mode" != none ] && [ "$opt_anim" = on ] && [ -t 1 ]; then
+        for ((i = 0; i < ${#1}; i++)); do printf '%s' "${1:i:1}"; sleep 0.025; done
+    else
+        printf '%s' "$1"
+    fi
+}
+
+show_cat() {        # $1 = message (may be empty), $2 = count stats (1/0), $3 = voice override
+    local shiny=0 voice twice=""
+    [ $((RANDOM % 64)) -eq 0 ] && shiny=1
+    [ -n "${MEOW_SHINY:-}" ] && shiny=1
+    set_palette
+    pick_phrase
+    printf '\n'
+    [ -n "$1" ] && print_bubble "$1"
+    print_art "${cat_files[$pick]}" "$shiny"
+    if [ -z "$1" ]; then
+        printf '%s          ' "$c_accent"
+        typewrite "$phrase"
+        [ -n "$phrase_tag" ] && printf ' %s(%s)' "$c_dim" "$phrase_tag"
+        printf '%s\n' "$c_reset"
+    fi
+    if [ "$shiny" = 1 ]; then
+        printf '%s          ✦ a shiny %s! ✦%s\n' "$c_gold" "${cat_names[$pick]}" "$c_reset"
+    fi
+    if [ "$2" = 1 ]; then
+        stats_record "${cat_names[$pick]}" "$shiny"
+        if [ "$is_new" = 1 ]; then
+            printf '%s          new cat: %s (%s)%s\n' "$c_green" "${cat_names[$pick]}" "${cat_rarity[$pick]}" "$c_reset"
+        fi
+    fi
+    printf '\n'
+    voice=${3:-${cat_voice[$pick]}}
+    [ $((RANDOM % 5)) -eq 0 ] && twice=twice
+    play_sound "$voice" "$twice"
+}
+
+list_cats() {
+    local i
+    setup_colors; set_palette
+    for i in "${!cat_files[@]}"; do
+        esc "${palette[i % ${#palette[@]}]}"
+        printf '\n%s%2d. %s%s  %s%s%s\n' "$c_bold" $((i + 1)) "${cat_names[$i]}" "$c_reset" \
+            "$c_dim" "${cat_rarity[$i]}${cat_season[$i]:+, ${cat_season[$i]} only}" "$c_reset"
+        c_main=$esc_out
+        print_art "${cat_files[$i]}" 0
+    done
+    echo
+}
+
+# ---------------------------------------------------------------- after ----
+run_after() {
+    local start end status secs dur cmdline="$*"
+    start=$(date +%s)
+    "$@"; status=$?
+    end=$(date +%s); secs=$((end - start))
+    if [ $secs -ge 3600 ]; then dur="$((secs / 3600))h $((secs % 3600 / 60))m"
+    elif [ $secs -ge 60 ]; then dur="$((secs / 60))m $((secs % 60))s"
+    else dur="${secs}s"; fi
+    load_cats; setup_colors
+    if [ $status -eq 0 ]; then
+        find_cat happy || pick_cat
+        show_cat "done! $cmdline finished in $dur" 0 high
+    else
+        find_cat grumpy || pick_cat
+        show_cat "oh no! $cmdline failed (exit $status) after $dur" 0 low
+    fi
+    return $status
+}
+
+# ---------------------------------------------------------------- main -----
+want_cat="" message="" mode=show daily=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        -v|--version) echo "meow $MEOW_VERSION"; exit 0 ;;
+        -q|--quiet) opt_sound=off ;;
+        -l|--list) mode=list ;;
+        --names) mode=names ;;
+        --themes) mode=themes ;;
+        --collection) mode=collection ;;
+        --stats) mode=stats ;;
+        -d|--daily) daily=1 ;;
+        -r|--rainbow) opt_rainbow=on ;;
+        --no-anim) opt_anim=off ;;
+        -c|--cat) [ $# -ge 2 ] || die "$1 needs a cat name"; want_cat=$2; shift ;;
+        --cat=*) want_cat=${1#*=} ;;
+        -t|--theme) [ $# -ge 2 ] || die "$1 needs a theme name"; opt_theme=$2; shift ;;
+        --theme=*) opt_theme=${1#*=} ;;
+        --color) [ $# -ge 2 ] || die "--color needs auto, always or never"; opt_color=$2; shift ;;
+        --color=*) opt_color=${1#*=} ;;
+        --after) shift; [ $# -gt 0 ] || die "--after needs a command"; run_after "$@"; exit $? ;;
+        --) shift; message="$*"; break ;;
+        -?*) die "unknown option: $1" ;;
+        *) message="$*"; break ;;
+    esac
+    shift
+done
+
+case "$opt_color" in auto|always|never) ;; *) die "--color must be auto, always or never" ;; esac
+theme_colors "$opt_theme" >/dev/null || die "unknown theme: $opt_theme (see --themes)"
+
+case "$mode" in
+    names) load_cats; printf '%s\n' "${cat_names[@]}"; exit 0 ;;
+    list) load_cats; list_cats; exit 0 ;;
+    themes) for t in tokyonight catppuccin dracula gruvbox nord pastel mono; do echo "$t"; done; exit 0 ;;
+    collection) show_collection; exit 0 ;;
+    stats) show_stats; exit 0 ;;
 esac
 
-catfile="${cats[RANDOM % ${#cats[@]}]}"
-art=$(cat "$catfile")
-color="${palette[RANDOM % ${#palette[@]}]}"
-accent="${palette[RANDOM % ${#palette[@]}]}"
-phrase="${phrases[RANDOM % ${#phrases[@]}]}"
-
-printf '\n%s%s%s\n' "$color" "$art" "$reset"
-printf '%s          %s %s\n\n' "$accent" "$phrase" "$reset"
-
-if [ "$quiet" -eq 0 ] && [ "${#sounds[@]}" -gt 0 ]; then
-    snd="${sounds[RANDOM % ${#sounds[@]}]}"
-    if command -v paplay >/dev/null 2>&1; then
-        setsid paplay "$snd" >/dev/null 2>&1 &
-    elif command -v pw-play >/dev/null 2>&1; then
-        setsid pw-play "$snd" >/dev/null 2>&1 &
-    fi
-    # občas druhé mňouknutí
-    if [ $((RANDOM % 5)) -eq 0 ]; then
-        ( sleep 0.7; snd2="${sounds[RANDOM % ${#sounds[@]}]}"; paplay "$snd2" >/dev/null 2>&1 ) &
-    fi
+# text from a pipe
+if [ -z "$message" ] && [ ! -t 0 ] && [ -z "${MEOW_NO_STDIN:-}" ]; then
+    message=$(cat)
 fi
+
+load_cats
+setup_colors
+count=1
+if [ $daily -eq 1 ]; then
+    RANDOM=$(( 10#${today//-/} % 32768 )); count=0; opt_sound=off
+fi
+if [ -n "$want_cat" ]; then
+    find_cat "$want_cat" || die "no cat named '$want_cat' (see --list)"
+    count=0
+else
+    pick_cat
+fi
+show_cat "$message" "$count"

@@ -1,0 +1,11 @@
+---
+rarity: rare
+season: christmas
+phrases: merry catmas~|ho ho meow|*eats tinsel*
+---
+        *
+       /*\
+      /___\o
+     /\_/\
+    ( o.o )
+     > ^ <

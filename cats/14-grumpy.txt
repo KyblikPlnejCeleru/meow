@@ -1,0 +1,9 @@
+---
+rarity: common
+voice: low
+phrases: no.|hmph.|*judges you*|go away
+---
+     /\_/\
+    ( >_< )
+    (  ^  )
+   ~(_____)

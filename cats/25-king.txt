@@ -1,0 +1,12 @@
+---
+rarity: legendary
+voice: low
+phrases: bow, human|i am the king|treats. now.
+---
+     _/\_/\_/\_
+     \________/
+      /\_/\
+     ( o.o )
+      > ^ <
+    _/     \_
+   (_________)

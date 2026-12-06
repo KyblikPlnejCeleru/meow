@@ -1,3 +1,7 @@
+---
+rarity: common
+phrases: fish!|nom nom|is that for me?
+---
     /\_/\
    ( o.o )   ><(((('>
     > ^ <

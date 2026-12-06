@@ -1,0 +1,11 @@
+---
+rarity: rare
+season: catday
+voice: high
+phrases: happy cat day!|party!|*confetti*
+---
+       /\
+      /  \   *
+     /\_/\  .
+    ( ^.^ )   +
+     > ^ <

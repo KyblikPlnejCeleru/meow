@@ -1,0 +1,11 @@
+---
+rarity: rare
+season: newyear
+phrases: happy new year!|new year, new naps|*fireworks*
+---
+    \ | /     \ | /
+   -- * --   -- * --
+    / | \     / | \
+       /\_/\
+      ( o.o )
+       > ^ <

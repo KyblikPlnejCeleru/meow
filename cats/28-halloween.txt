@@ -1,0 +1,9 @@
+---
+rarity: rare
+season: halloween
+phrases: boo!|trick or treat~|*spooky meow*
+---
+     /\_/\       .-.
+    ( o.o )     (o o)
+     > ^ <      | O |
+    /     \     '~~~'

@@ -1,3 +1,8 @@
+---
+rarity: common
+tags: sleepy
+phrases: i am bread|*loafs*
+---
     /\_/\
    ( o.o )
    (  .  )
