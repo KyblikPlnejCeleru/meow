@@ -1,0 +1,10 @@
+---
+rarity: common
+tags: happy
+voice: kitten
+phrases: *bats yarn*|mine!|*pounce*
+---
+    /\_/\
+   ( o.o )    @@@
+    > ^ <    @@@@@
+   (__ __)~~~ @@@

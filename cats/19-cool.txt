@@ -1,0 +1,8 @@
+---
+rarity: rare
+phrases: cool cat|*sunglasses on*|deal with it
+---
+     /\_/\
+    ([-_-])
+     > ^ <
+    /|   |\

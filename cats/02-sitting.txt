@@ -1,3 +1,7 @@
+---
+rarity: common
+voice: high
+---
     |\---/|
     | o_o |
      \_^_/

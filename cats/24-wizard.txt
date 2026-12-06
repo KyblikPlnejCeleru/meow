@@ -1,0 +1,10 @@
+---
+rarity: rare
+phrases: abracadabra!|*casts nap spell*|you shall not pass
+---
+       /\
+      /* \
+     /____\
+     /\_/\
+    ( o.o )  *
+     > ^ <--/

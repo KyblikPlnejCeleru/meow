@@ -1,0 +1,9 @@
+---
+rarity: common
+voice: kitten
+tags: happy
+phrases: mew!|mew mew|*tiny meow*
+---
+    /\_/\
+   (=•.•=)
+   (")(")

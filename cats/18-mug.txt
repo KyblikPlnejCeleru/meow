@@ -1,0 +1,12 @@
+---
+rarity: common
+tags: sleepy
+phrases: coffee?|*warm*|cat-puccino
+---
+     /\_/\
+    ( o.o )
+   .-------.
+   |       |=.
+   |  cat  | |
+   |       |='
+   '-------'

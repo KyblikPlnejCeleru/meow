@@ -1,3 +1,8 @@
+---
+rarity: common
+voice: low
+phrases: feed me|i am not fat, i am fluffy|*chonk*
+---
      /\___/\
     (  o o  )
     (  =^=  )

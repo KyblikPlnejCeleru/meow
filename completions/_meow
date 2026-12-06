@@ -1,0 +1,18 @@
+#compdef meow
+_arguments -s \
+  '(-c --cat)'{-c,--cat}'[show this cat]:cat:($(meow --names 2>/dev/null))' \
+  '(-q --quiet)'{-q,--quiet}'[no sound]' \
+  '(-l --list)'{-l,--list}'[show every cat]' \
+  '--names[print cat names]' \
+  '(-d --daily)'{-d,--daily}'[cat of the day]' \
+  '(-r --rainbow)'{-r,--rainbow}'[rainbow colors]' \
+  '(-t --theme)'{-t,--theme}'[color theme]:theme:($(meow --themes 2>/dev/null))' \
+  '--themes[list themes]' \
+  '--collection[show your collection]' \
+  '--stats[show statistics]' \
+  '--no-anim[no animation]' \
+  '--color[use colors]:when:(auto always never)' \
+  '--after[run a command, then meow]:command:_command_names -e:*::args:_normal' \
+  '(-h --help)'{-h,--help}'[show help]' \
+  '(-v --version)'{-v,--version}'[show version]' \
+  '*:text:'

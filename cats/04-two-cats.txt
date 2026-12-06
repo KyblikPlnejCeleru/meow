@@ -1,3 +1,7 @@
+---
+rarity: rare
+phrases: meow meow|mew + mew|we are two
+---
     /\_/\        /\_/\
    ( o.o )      ( -.- )
     > ^ <        > ^ <

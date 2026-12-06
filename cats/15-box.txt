@@ -1,0 +1,10 @@
+---
+rarity: common
+tags: sleepy
+phrases: if i fits, i sits|*box*|this box is mine
+---
+      /\_/\
+     ( o.o )
+   +--------+
+   |  BOX   |
+   +--------+

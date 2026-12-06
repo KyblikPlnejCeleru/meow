@@ -1,0 +1,10 @@
+---
+rarity: common
+tags: happy
+voice: high
+phrases: yay!|*happy tail*|purrfect!
+---
+     /\_/\
+    ( ^o^ )
+    / > < \
+   (__|_|__)~

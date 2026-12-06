@@ -1,0 +1,11 @@
+---
+rarity: legendary
+phrases: one small step for cat|meow from orbit|*floats*
+---
+   *    .      +     .
+      .-------.    *
+     /  /\_/\  \
+    |  ( o.o )  |  .
+     \  > ^ <  /
+   +  '-------'     *
+   .     |  |   .

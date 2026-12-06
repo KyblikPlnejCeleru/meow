@@ -1,3 +1,7 @@
+---
+rarity: common
+phrases: *stretches*|i am tall now
+---
       /\_/\
      ( o.o )
       > ^ <

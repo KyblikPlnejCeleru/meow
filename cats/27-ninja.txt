@@ -1,0 +1,9 @@
+---
+rarity: legendary
+phrases: ...|*silent*|you did not see me
+---
+     /\_/\
+    (=====)
+    (-o.o-)~~
+     > ^ <
+    //   \\
